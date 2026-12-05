@@ -7,7 +7,7 @@
 - 技术栈：Python 3.11+ / FastAPI / SQLAlchemy 2 / Alembic / PostgreSQL 16（psycopg3）
 - 交付物：复核队列对接代码与桩、`POST /api/ip/review-callbacks`、采纳率查询、
   路由清单检查脚本、集成测试（真实 PostgreSQL 16.9 实跑）、本 README
-- 测试结果：`evidence/tests.txt`（19 passed）；路由清单：`evidence/routes.txt`
+- 测试结果：`evidence/tests.txt`（20 passed）；路由清单：`evidence/routes.txt`
 
 ## 1. 目录结构
 
@@ -28,7 +28,7 @@ migrations/          Alembic 迁移（0001 由 autogenerate 生成后人工复�
 scripts/
   route_inventory.py 路由清单检查 CLI（AC3）
   run_pipeline.py    本地演示：建项目 → push_review → 打印条目与采纳率
-tests/               集成测试（19 个用例，真实 PG）
+tests/               集成测试（20 个用例，真实 PG）
 evidence/            tests.txt / routes.txt / demo.txt
 ```
 
@@ -91,6 +91,24 @@ python -m pytest
 }
 ```
 
+请求/响应样例（`http_stub` 与平台约定的最小契约）：
+
+```json
+// → POST /api/v1/review-items
+{
+  "org_id": "…", "site_id": "…", "level": "L1",
+  "title": "个人IP产出 · 章节 · v1", "source": "ip-content-assistant",
+  "payload": {"project_id": "…", "artifact_id": "…", "artifact_kind": "chapter",
+              "artifact_kind_label": "章节", "version": 1,
+              "sensitive_flag_count": 2, "prompt_version": "ip-v1"}
+}
+// ← 201
+{"id": "6f1c…", "external_ref": "RV-2026-000123", "level": "L1", "status": "pending"}
+```
+
+平台返回的 `id` 即本地 `ip_artifacts.review_item_id` 与 `review_tasks.id`（两者一致），
+`external_ref` 只用于展示与对账；回调里的 `review_item_id` 就用这个 `id`。
+
 级别固定 `L1`（`IP_REVIEW_LEVEL` 可改），`source` 固定 `ip-content-assistant`，
 `org_id` / `site_id` 随条目上送，平台侧无需反查。
 
@@ -138,6 +156,9 @@ draft --push_review--> in_review --approved--> approved --(嘉宾确认)--> 可�
   已裁决（`approved`/`rejected`）的跳过，需重新生成新版本才会再进队列。
 - 重复回调以 `(org_id, review_item_id, delivery_id)` 唯一约束 + `SELECT … FOR UPDATE`
   行锁双重保护；`X-IP-Delivery` 缺失时退化为报文 sha256，平台重投同一报文同样只生效一次。
+  该退化的边界：sha256 碰撞概率可忽略，但报文正文任何改动都会换一个幂等键——此时条目已结算，
+  仍按 `duplicate` 返回、不二次结算（`tests/test_review_callback.py::test_callback_without_delivery_header_uses_body_digest_idempotency`
+  与 `…::test_duplicate_callback_does_not_change_state_twice` 覆盖）。平台侧只要带稳定 `X-IP-Delivery` 就不依赖这条退化。
 - 驳回必须带意见，意见写入 `ip_artifacts.review_comment` 并在工作台展示；
   `regenerate` 生成 `version+1` 的 `draft`（旧版本与其意见保留为历史）。
 
@@ -145,7 +166,25 @@ draft --push_review--> in_review --approved--> approved --(嘉宾确认)--> 可�
 
 `GET /api/ip/adoption-rates`（可选 `?site_id=`）：按 4 类产出返回
 `total / approved / rejected / in_review / draft / adoption_rate`，另附 `overall`。
-分母含未裁决产出（`approved / total`），无数据时返回 0 行数值而非报错。
+
+口径固定如下，避免各端各算一套：
+
+- 维度：`产出类型（artifact_kind）`，不按项目/版本切分；同一产出的 v1、v2 各算 1 条记录；
+- 分母：该 `org_id`（可选再限 `site_id`）下 `deleted_at IS NULL` 的全部产出物，
+  **含 draft / in_review / approved / rejected 四种状态**；
+- 分子：`review_status = 'approved'` 的条数；`adoption_rate = approved / total`，无数据时为 0.0；
+- 时间窗：不做时间过滤，统计的是当前全量状态；需要「近 N 天」时由看板侧在查询上加 `created_at` 条件，
+  接口本身保持全量口径；
+- 响应形状：
+
+```json
+{"org_id": "…",
+ "kinds": [{"kind": "chapter", "label": "章节", "total": 3, "approved": 2,
+            "rejected": 1, "in_review": 0, "draft": 0, "adoption_rate": 0.6667}, "…"],
+ "overall": {"total": 12, "approved": 8, "adoption_rate": 0.6667}}
+```
+
+4 类产出即使一条数据都没有也返回 0 行数值，前端不必补空。
 
 ## 7. 交付物验收对照
 

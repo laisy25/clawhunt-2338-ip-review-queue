@@ -184,6 +184,28 @@ def test_rejected_artifact_can_be_regenerated_and_repushed(client, tenant, proje
     assert latest.prompt_version == "ip-v2"
 
 
+def test_callback_without_delivery_header_uses_body_digest_idempotency(client, tenant, project, session):
+    """平台未带 X-IP-Delivery 时退化为报文 sha256 幂等键：同一报文重投只结算一次。
+
+    sha256 碰撞概率可忽略；正文任何改动都会换一个幂等键，但条目已结算，
+    后续投递一律按 duplicate 处理，不会二次结算（见上一个用例）。
+    """
+    items = _push(client, tenant, project)
+    body = _body(items, "cut_script", tenant["X-Org-Id"], "approved", "切片可用")
+    first = post_callback(client, body)          # 不带 delivery_id
+    assert first.status_code == 200
+    assert first.json()["status"] == "applied"
+    second = post_callback(client, body)         # 同一报文重投
+    assert second.status_code == 200
+    assert second.json()["status"] == "duplicate"
+    assert second.json()["delivery_id"] == first.json()["delivery_id"]
+
+    events = session.execute(select(ReviewCallbackEvent)).scalars().all()
+    assert len(events) == 1
+    session.expire_all()
+    assert _artifact(session, "cut_script").review_status == "approved"
+
+
 def test_settled_artifacts_are_not_repushed(client, tenant, project, session):
     """已裁决的产出不会被流水线二次推送；只有重新生成的新版本才回到队列。"""
     items = _push(client, tenant, project)

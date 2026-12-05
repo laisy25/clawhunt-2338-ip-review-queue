@@ -4,16 +4,16 @@
 ========================================================================================
 ============================= test session starts =============================
 platform win32 -- Python 3.14.0, pytest-9.2.0, pluggy-1.7.0
-Using --randomly-seed=3703587882
+Using --randomly-seed=3387849994
 rootdir: C:\Users\36315\Documents\deepseek-harness\default-workspace\deliveries\clawhunt-2338
 configfile: pytest.ini
 testpaths: tests
 plugins: anyio-4.15.1, hypothesis-6.170.28, cov-7.1.0, randomly-5.1.0, rerunfailures-16.7, xdist-3.8.0
-collected 19 items
+collected 20 items
 
-tests\test_route_inventory.py .......                                    [ 36%]
-tests\test_pipeline_push.py ....                                         [ 57%]
-tests\test_review_callback.py ........                                   [100%]
+tests\test_pipeline_push.py ....                                         [ 20%]
+tests\test_review_callback.py .........                                  [ 65%]
+tests\test_route_inventory.py .......                                    [100%]
 
 ============================== warnings summary ===============================
 ..\..\..\..\..\AppData\Local\Programs\Python\Python314\Lib\site-packages\fastapi\testclient.py:1
@@ -21,4 +21,4 @@ tests\test_review_callback.py ........                                   [100%]
     from starlette.testclient import TestClient as TestClient  # noqa
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-======================== 19 passed, 1 warning in 3.69s ========================
+======================== 20 passed, 1 warning in 4.86s ========================

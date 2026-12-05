@@ -1,0 +1,13 @@
+命令：IP_DATABASE_URL=<独立演示库 ip_review_demo> python -m alembic upgrade head && python -m scripts.run_pipeline
+说明：在真实 PostgreSQL 16.9 的独立演示库上跑一遍流水线，证明 push_review 落库可用。
+========================================================================================
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> fee512cb3431, ip review queue initial
+========================================================================================
+项目 d5206a0e-0a94-48a5-a827-0ae151e3988c 推送完成：新建 4 条、复用 0 条、跳过 0 条
+  - chapter        章节     L1 复核条目 ee5040ea-4b52-45fd-bb2b-cb67d085f1a0
+  - episode_intro  节目介绍   L1 复核条目 10faf0e0-812c-4f39-b39f-43736693542f
+  - golden_quotes  金句候选集  L1 复核条目 652e931e-4a36-49fb-bdc4-a7a4a9618d60
+  - cut_script     切片脚本   L1 复核条目 67fa3fc7-3657-42bf-8808-09e1aac8c562
+采纳率： {'total': 4, 'approved': 0, 'adoption_rate': 0.0} [('chapter', 0.0), ('episode_intro', 0.0), ('golden_quotes', 0.0), ('cut_script', 0.0)]

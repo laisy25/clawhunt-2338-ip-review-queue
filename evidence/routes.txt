@@ -1,0 +1,18 @@
+命令：python -m scripts.route_inventory（AC3 路由清单检查，退出码 0 = 无违规）
+========================================================================================
+路由清单（模块：个人 IP 内容助手 /api/ip）
+方法    路径                                                  用途                                          门禁
+------------------------------------------------------------------------------------------------------------------------
+GET   /api/ip/healthz                                     存活探针                                        -
+POST  /api/ip/projects                                    建个人 IP 项目（内容助手入口）                           -
+GET   /api/ip/projects/{project_id}/artifacts             查看项目产出物与复核状态                                -
+POST  /api/ip/projects/{project_id}/pipeline/push-review  流水线 push_review：4 类产出各建 1 条 L1 复核条目         -
+POST  /api/ip/review-callbacks                            入站复核结果回调（HMAC 校验，只接收不发送）                    -
+GET   /api/ip/adoption-rates                              按产出类型统计采纳率（approved/总数）                     -
+POST  /api/ip/artifacts/{artifact_id}/guest-confirm       登记嘉宾确认（导出前置条件之一）                            -
+POST  /api/ip/artifacts/{artifact_id}/export              导出发布稿（强制 approved + 嘉宾已确认）                  导出需 approved+嘉宾确认
+POST  /api/ip/artifacts/{artifact_id}/regenerate          被驳回的产出重新生成新版本                               -
+------------------------------------------------------------------------------------------------------------------------
+共 9 条路由
+
+结论：模块内不存在不经复核即可对外发布/发送产出的接口；导出接口强制 approved + 嘉宾已确认。

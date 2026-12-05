@@ -1,0 +1,5 @@
+GitHub Actions 运行记录（ci 工作流，push 到 main 触发）
+仓库：https://github.com/laisy25/clawhunt-2338-ip-review-queue
+运行：https://github.com/laisy25/clawhunt-2338-ip-review-queue/actions/runs/47516973438
+结果：test 作业 passed（39s）；步骤含 安装依赖 / 集成测试（真实 PostgreSQL 16 service）/ 路由清单检查 / 采集测试日志
+说明：workflow 起 postgres:16 service，Alembic 建表后跑 pytest 与 scripts.route_inventory，与本机 16.9 实跑同一套用例。

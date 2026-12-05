@@ -7,7 +7,7 @@
 - 技术栈：Python 3.11+ / FastAPI / SQLAlchemy 2 / Alembic / PostgreSQL 16（psycopg3）
 - 交付物：复核队列对接代码与桩、`POST /api/ip/review-callbacks`、采纳率查询、
   路由清单检查脚本、集成测试（真实 PostgreSQL 16.9 实跑）、本 README
-- 测试结果：`evidence/tests.txt`（20 passed）；路由清单：`evidence/routes.txt`
+- 测试结果：`evidence/tests.txt`（21 passed）；路由清单：`evidence/routes.txt`
 
 ## 1. 目录结构
 
@@ -28,7 +28,7 @@ migrations/          Alembic 迁移（0001 由 autogenerate 生成后人工复�
 scripts/
   route_inventory.py 路由清单检查 CLI（AC3）
   run_pipeline.py    本地演示：建项目 → push_review → 打印条目与采纳率
-tests/               集成测试（20 个用例，真实 PG）
+tests/               集成测试（21 个用例，真实 PG）
 evidence/            tests.txt / routes.txt / demo.txt
 ```
 
@@ -130,6 +130,12 @@ Content-Type: application/json
 - 已结算条目再收到回调（同 `delivery_id` 或不同 `delivery_id`）→ 200 `duplicate`，
   不再改状态、不刷新 `reviewed_at`。
 
+**密钥轮换**：`IP_REVIEW_HMAC_SECRET` 是当前密钥，`IP_REVIEW_HMAC_KEY_ID` 是它的编号（如 `v2`）。
+轮换期把上一把放进 `IP_REVIEW_HMAC_SECRET_PREVIOUS` + `IP_REVIEW_HMAC_KEY_ID_PREVIOUS`
+（编号必须与当前不同，长度同样 ≥32），服务同时接受两个 kid；平台侧切完后移除旧密钥，
+此后旧 kid 一律 401。`kid` 与密钥成对匹配——拿新密钥冒充旧 kid 会被拒（401），
+不会出现「随便哪个密钥都能验通」。配置只给编号不给密钥、或新旧编号相同，启动即失败。
+
 ### 4.3 网关上下文
 
 业务接口（除回调）从请求头取租户上下文：`X-Org-Id`、`X-Site-Id`（UUID，平台网关注入），
@@ -170,8 +176,10 @@ draft --push_review--> in_review --approved--> approved --(嘉宾确认)--> 可�
 口径固定如下，避免各端各算一套：
 
 - 维度：`产出类型（artifact_kind）`，不按项目/版本切分；同一产出的 v1、v2 各算 1 条记录；
+- 重新生成的历史版本：被驳回的 v1 与新生成的 v2 是两条独立记录（v1 计 rejected、v2 计其当前状态），
+  不做版本折叠，便于评测区分「改稿后是否通过」；
 - 分母：该 `org_id`（可选再限 `site_id`）下 `deleted_at IS NULL` 的全部产出物，
-  **含 draft / in_review / approved / rejected 四种状态**；
+  **含 draft / in_review / approved / rejected 四种状态**；软删除的产出物不计入分子分母；
 - 分子：`review_status = 'approved'` 的条数；`adoption_rate = approved / total`，无数据时为 0.0；
 - 时间窗：不做时间过滤，统计的是当前全量状态；需要「近 N 天」时由看板侧在查询上加 `created_at` 条件，
   接口本身保持全量口径；
@@ -206,9 +214,37 @@ python -m scripts.route_inventory   # 退出码 0 = 无违规
 `app.export.require_publishable` 强制 `approved + 嘉宾已确认`。测试里注入
 `POST /api/ip/artifacts/{id}/publish` 等三条假路由，脚本必须报违规。
 
+9 条已登记路由（`evidence/routes.txt` 为脚本原始输出）：
+
+| 方法 | 路径 | 用途 | 门禁 |
+| --- | --- | --- | --- |
+| GET | `/api/ip/healthz` | 存活探针 | - |
+| POST | `/api/ip/projects` | 建个人 IP 项目 | - |
+| GET | `/api/ip/projects/{project_id}/artifacts` | 查看产出物与复核状态 | - |
+| POST | `/api/ip/projects/{project_id}/pipeline/push-review` | push_review：4 类产出各 1 条 L1 | - |
+| POST | `/api/ip/review-callbacks` | 入站复核结果回调（只接收不发送） | HMAC 签名 |
+| GET | `/api/ip/adoption-rates` | 采纳率统计 | - |
+| POST | `/api/ip/artifacts/{artifact_id}/guest-confirm` | 登记嘉宾确认 | - |
+| POST | `/api/ip/artifacts/{artifact_id}/export` | 导出发布稿（唯一对外出口） | approved + 嘉宾已确认 |
+| POST | `/api/ip/artifacts/{artifact_id}/regenerate` | 驳回后重新生成新版本 | 仅 rejected |
+
+禁用动词（大小写不敏感）：`publish`、`send`、`broadcast`、`dispatch`、`notify`、`forward`、
+`outbound`、`share-external`、`share_external`、`webhook-out`、`webhook_out`。唯一允许出现的是
+入站回调（`review-callbacks`，平台→本模块）与显式登记为 `allow_forbidden` 的项。
+
 ## 9. 数据与保密
 
 - 全部测试数据为虚构（`虚构项目`、`虚构嘉宾 A`、模板文案），不含真实个人信息/企业信息；
 - 交付物不出现客户名称；
 - 无任何向境外发送数据的第三方 SDK；依赖仅 SQLAlchemy/psycopg/Alembic/FastAPI/httpx；
 - 配置与密钥只从环境变量读取。
+
+## 10. 证据清单（复跑对照）
+
+| 证据 | 内容 | 关键行 |
+| --- | --- | --- |
+| `evidence/tests.txt` | `python -m pytest` 全量输出（真实 PostgreSQL 16.9） | 末行 `21 passed`；用例清单见输出 |
+| `evidence/routes.txt` | `scripts/route_inventory.py` 输出 | 9 条路由表 + `违规 0 条` + 结论行 |
+| `evidence/demo.txt` | 独立演示库上跑 `alembic upgrade head` + `scripts/run_pipeline` | 4 条 L1 条目与采纳率输出 |
+| `evidence/ci.txt` | GitHub Actions ci 运行记录 | run URL、`test` 作业 passed（39s） |
+| 仓库 | 公开只读代码与提交历史 | https://github.com/laisy25/clawhunt-2338-ip-review-queue |

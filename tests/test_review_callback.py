@@ -206,6 +206,58 @@ def test_callback_without_delivery_header_uses_body_digest_idempotency(client, t
     assert _artifact(session, "cut_script").review_status == "approved"
 
 
+def test_previous_key_accepted_during_rotation_grace(client, tenant, project, settings):
+    """密钥轮换宽限期：旧 kid 仍可验通，但 kid 与密钥必须成对匹配。"""
+    from fastapi.testclient import TestClient
+
+    from app.api import create_app, get_settings
+    from app.config import Settings
+
+    old_secret = "old-secret-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    new_secret = "new-secret-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    rotated = Settings(
+        database_url=settings.database_url,
+        hmac_secret=new_secret,
+        hmac_key_id="v2",
+        hmac_secret_previous=old_secret,
+        hmac_key_id_previous="v1",
+        callback_skew_seconds=300,
+        review_level="L1",
+        queue_mode="db_stub",
+    )
+    items = _push(client, tenant, project)
+    body = _body(items, "chapter", tenant["X-Org-Id"], "approved", "轮换期内旧密钥签的回调")
+
+    app = create_app(rotated)
+    app.dependency_overrides[get_settings] = lambda: rotated
+    with TestClient(app) as rotated_client:
+        old_ok = post_callback(
+            rotated_client, body, secret=old_secret, key_id="v1", delivery_id=new_delivery_id()
+        )
+        assert old_ok.status_code == 200, old_ok.text
+        assert old_ok.json()["status"] == "applied"
+
+        # 用新密钥却声称是旧 kid：kid 与密钥不配对，拒绝
+        crossed = post_callback(
+            rotated_client,
+            _body(items, "episode_intro", tenant["X-Org-Id"], "approved", "跨 key 混用"),
+            secret=new_secret,
+            key_id="v1",
+            delivery_id=new_delivery_id(),
+        )
+        assert crossed.status_code == 401
+        assert crossed.json()["code"] == "invalid_signature"
+
+        new_ok = post_callback(
+            rotated_client,
+            _body(items, "episode_intro", tenant["X-Org-Id"], "approved", "新密钥"),
+            secret=new_secret,
+            key_id="v2",
+            delivery_id=new_delivery_id(),
+        )
+        assert new_ok.status_code == 200, new_ok.text
+
+
 def test_settled_artifacts_are_not_repushed(client, tenant, project, session):
     """已裁决的产出不会被流水线二次推送；只有重新生成的新版本才回到队列。"""
     items = _push(client, tenant, project)

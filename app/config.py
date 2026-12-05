@@ -24,6 +24,15 @@ class Settings:
     queue_mode: str = "db_stub"          # db_stub | http_stub
     queue_base_url: str = ""
     queue_timeout_seconds: float = 5.0
+    hmac_secret_previous: str = ""        # 轮换宽限期内的上一把密钥
+    hmac_key_id_previous: str = ""
+
+    def hmac_keys(self) -> dict[str, str]:
+        """密钥环：kid → secret。上一把只在宽限期内存在，与自己的 kid 成对匹配。"""
+        keys = {self.hmac_key_id: self.hmac_secret}
+        if self.hmac_secret_previous:
+            keys[self.hmac_key_id_previous or f"{self.hmac_key_id}-prev"] = self.hmac_secret_previous
+        return keys
 
 
 def _int_env(env: dict[str, str], key: str, default: int) -> int:
@@ -65,6 +74,17 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         raise ConfigError("IP_REVIEW_HMAC_SECRET 至少 32 字符，防止被离线穷举")
 
     key_id = env.get("IP_REVIEW_HMAC_KEY_ID") or "v1"
+    previous_secret = (env.get("IP_REVIEW_HMAC_SECRET_PREVIOUS") or "").strip()
+    previous_key_id = (env.get("IP_REVIEW_HMAC_KEY_ID_PREVIOUS") or "").strip()
+    if previous_secret:
+        if len(previous_secret) < 32:
+            raise ConfigError("IP_REVIEW_HMAC_SECRET_PREVIOUS 至少 32 字符")
+        if not previous_key_id:
+            raise ConfigError("配置了上一把密钥就必须同时给 IP_REVIEW_HMAC_KEY_ID_PREVIOUS")
+        if previous_key_id == key_id:
+            raise ConfigError("新旧密钥编号不能相同，否则无法区分轮换阶段")
+    elif previous_key_id:
+        raise ConfigError("只给 IP_REVIEW_HMAC_KEY_ID_PREVIOUS 而不给密钥，配置不完整")
     mode = (env.get("IP_REVIEW_QUEUE_MODE") or "db_stub").strip().lower()
     if mode not in {"db_stub", "http_stub"}:
         raise ConfigError(f"IP_REVIEW_QUEUE_MODE 只能是 db_stub / http_stub，实际 {mode!r}")
@@ -81,4 +101,6 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         queue_mode=mode,
         queue_base_url=base_url,
         queue_timeout_seconds=_float_env(env, "IP_REVIEW_QUEUE_TIMEOUT_SECONDS", 5.0),
+        hmac_secret_previous=previous_secret,
+        hmac_key_id_previous=previous_key_id,
     )

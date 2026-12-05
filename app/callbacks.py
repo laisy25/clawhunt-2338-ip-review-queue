@@ -122,8 +122,8 @@ def handle_callback(
         verified = verify(
             raw_body,
             signature_header,
-            secret=settings.hmac_secret,
-            expected_key_id=settings.hmac_key_id,
+            keys=settings.hmac_keys(),
+            default_key_id=settings.hmac_key_id,
             skew_seconds=settings.callback_skew_seconds,
             now=now,
         )
